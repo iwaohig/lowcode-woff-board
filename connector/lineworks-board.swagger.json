@@ -1,0 +1,156 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "LINE WORKS Board (試作)",
+    "description": "LINE WORKS API 2.0 の掲示板に投稿するカスタムコネクタ (User Account 認証)。",
+    "version": "1.0"
+  },
+  "host": "www.worksapis.com",
+  "basePath": "/v1.0",
+  "schemes": [
+    "https"
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "produces": [
+    "application/json"
+  ],
+  "securityDefinitions": {
+    "oauth2_auth": {
+      "type": "oauth2",
+      "flow": "accessCode",
+      "authorizationUrl": "https://auth.worksmobile.com/oauth2/v2.0/authorize",
+      "tokenUrl": "https://auth.worksmobile.com/oauth2/v2.0/token",
+      "scopes": {
+        "board": "掲示板の読み書き",
+        "user.read": "メンバーの参照"
+      }
+    }
+  },
+  "security": [
+    {
+      "oauth2_auth": [
+        "board",
+        "user.read"
+      ]
+    }
+  ],
+  "paths": {
+    "/boards": {
+      "get": {
+        "operationId": "ListBoards",
+        "summary": "掲示板の一覧",
+        "description": "掲示板の一覧を取得します (boardId を調べる用)。",
+        "parameters": [
+          {
+            "name": "count",
+            "in": "query",
+            "type": "integer",
+            "default": 100,
+            "x-ms-summary": "件数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "boards": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "boardId": {
+                        "type": "integer",
+                        "format": "int64",
+                        "x-ms-summary": "boardId"
+                      },
+                      "boardName": {
+                        "type": "string",
+                        "x-ms-summary": "掲示板名"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/boards/{boardId}/posts": {
+      "post": {
+        "operationId": "CreatePost",
+        "summary": "掲示板に投稿する",
+        "description": "指定した掲示板に投稿します。投稿者は接続したアカウントになります。",
+        "parameters": [
+          {
+            "name": "boardId",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "x-ms-summary": "boardId"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "required": [
+                "title",
+                "body"
+              ],
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "x-ms-summary": "タイトル"
+                },
+                "body": {
+                  "type": "string",
+                  "x-ms-summary": "本文 (HTML)"
+                },
+                "enableComment": {
+                  "type": "boolean",
+                  "default": true,
+                  "x-ms-summary": "コメントを許可"
+                },
+                "sendNotifications": {
+                  "type": "boolean",
+                  "default": false,
+                  "x-ms-summary": "通知を送る"
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "boardId": {
+                  "type": "integer",
+                  "format": "int64",
+                  "x-ms-summary": "boardId"
+                },
+                "postId": {
+                  "type": "integer",
+                  "format": "int64",
+                  "x-ms-summary": "postId"
+                },
+                "title": {
+                  "type": "string",
+                  "x-ms-summary": "タイトル"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

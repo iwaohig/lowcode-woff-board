@@ -1,0 +1,11 @@
+{
+  "title": "週報を登録",
+  "titleTemplate": "{date} 週報 {name}",
+  "fields": [
+    {"id": "office", "label": "営業所", "type": "chips", "required": true, "options": ["大阪", "東京", "名古屋", "福岡"]},
+    {"id": "done", "label": "今週の実績", "type": "textarea", "required": true, "placeholder": "訪問件数・受注・見積など"},
+    {"id": "plan", "label": "来週の予定", "type": "textarea"},
+    {"id": "issue", "label": "課題・相談", "type": "textarea"},
+    {"id": "mood", "label": "手応え", "type": "chips", "options": ["良い", "ふつう", "厳しい"]}
+  ]
+}

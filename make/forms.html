@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>フォーム</title>
+<script charset="utf-8" src="https://static.worksmobile.net/static/wm/woff/edge/3.7.1/sdk.js"></script>
+<style>
+  :root { --green:#00C85F; --navy:#202936; --bg:#F0F4F8; --line:#d5dbe3; --err:#d23c3c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"Hiragino Sans","Meiryo",sans-serif; background:var(--bg); color:var(--navy); }
+  header { background:var(--navy); color:#fff; padding:14px 16px; font-weight:700; }
+  header small { display:block; font-weight:400; opacity:.75; margin-top:2px; }
+  form { padding:12px 16px 96px; }
+  label.f { display:block; font-size:13px; font-weight:700; margin:16px 0 6px; }
+  label.f .req { color:var(--err); margin-left:4px; }
+  input[type=text], input[type=date], input[type=number], select, textarea {
+    width:100%; font-size:16px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; color:inherit; }
+  textarea { min-height:100px; resize:vertical; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chips input { display:none; }
+  .chips label { padding:8px 14px; border:1px solid var(--line); border-radius:999px; background:#fff; font-size:14px; }
+  .chips input:checked + label { background:var(--green); border-color:var(--green); color:#fff; font-weight:700; }
+  footer { position:fixed; left:0; right:0; bottom:0; padding:12px 16px calc(12px + env(safe-area-inset-bottom)); background:#fff; border-top:1px solid var(--line); }
+  button { width:100%; padding:14px; font-size:16px; font-weight:700; border:0; border-radius:10px; background:var(--green); color:#fff; }
+  button:disabled { opacity:.5; }
+  .notice { margin:12px 16px 0; padding:10px 12px; border-radius:8px; font-size:14px; background:#fff; }
+  .notice.error { color:var(--err); border:1px solid var(--err); }
+  .done { padding:48px 24px; text-align:center; }
+  .done .mark { font-size:48px; color:var(--green); }
+  .done button { margin-top:24px; }
+</style>
+</head>
+<body>
+<header><span id="formTitle">読み込み中…</span><small id="who"></small></header>
+<div id="notice" class="notice" hidden></div>
+<form id="form" hidden></form>
+<div id="done" class="done" hidden>
+  <div class="mark">✓</div>
+  <p><b>登録しました</b></p>
+  <p id="doneText"></p>
+  <button type="button" id="again">続けて登録する</button>
+  <button type="button" id="close" style="background:var(--navy)">閉じる</button>
+</div>
+<footer id="footer" hidden><button type="submit" form="form" id="submit">送信 → 掲示板へ</button></footer>
+
+<script>
+// フォームの中身はここに書かない。Make のデータストアにある「定義」(JSON) を読んで組み立てる。
+// URL の ?form=<フォーム ID> で定義を切り替える (WOFF URL に付けた場合は woff.state の中から読む)。
+const $ = (id) => document.getElementById(id);
+let DEF = null, FORM_ID = null, PROFILE = null;
+
+function notice(text, kind) {
+  const el = $('notice'); el.hidden = !text; el.textContent = text || ''; el.className = 'notice ' + (kind || '');
+}
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function readParam(name) {
+  const p = new URLSearchParams(location.search);
+  if (p.get(name)) return p.get(name);
+  const st = p.get('woff.state');
+  if (st) {
+    const q = (st.includes('?') ? st.slice(st.indexOf('?') + 1) : st).split('#')[0];
+    return new URLSearchParams(q).get(name);
+  }
+  return null;
+}
+// 自分を返した Webhook の URL (# 以降は落とす) にパラメーターを足す
+function selfUrl(params) {
+  const u = new URL(location.href); u.hash = '';
+  for (const [k, v] of Object.entries(params || {})) u.searchParams.set(k, v);
+  return u.toString();
+}
+
+// ---- 定義から入力欄を作る -------------------------------------------------
+function fieldHtml(f) {
+  const req = f.required ? '<span class="req">*</span>' : '';
+  const lab = `<label class="f" for="f_${f.id}">${esc(f.label)}${req}</label>`;
+  const ph = f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : '';
+  switch (f.type) {
+    case 'select':
+      return lab + `<select id="f_${f.id}"><option value="">選んでください</option>` +
+        (f.options || []).map(o => `<option>${esc(o)}</option>`).join('') +
+        (f.other ? '<option value="__other">その他 (入力)</option>' : '') + '</select>' +
+        (f.other ? `<input type="text" id="f_${f.id}_other" placeholder="一覧にない場合は入力" style="margin-top:8px" hidden>` : '');
+    case 'chips':
+      return `<label class="f">${esc(f.label)}${req}</label><div class="chips">` +
+        (f.options || []).map((o, i) => `<input type="radio" name="f_${f.id}" id="f_${f.id}_${i}" value="${esc(o)}"><label for="f_${f.id}_${i}">${esc(o)}</label>`).join('') + '</div>';
+    case 'textarea':
+      return lab + `<textarea id="f_${f.id}"${ph}></textarea>`;
+    case 'date':
+      return lab + `<input type="date" id="f_${f.id}">`;
+    case 'number':
+      return lab + `<input type="number" id="f_${f.id}"${ph}>`;
+    default:
+      return lab + `<input type="text" id="f_${f.id}"${ph}>`;
+  }
+}
+function valueOf(f) {
+  if (f.type === 'chips') { const el = document.querySelector(`input[name=f_${f.id}]:checked`); return el ? el.value : ''; }
+  const el = $('f_' + f.id); if (!el) return '';
+  if (f.type === 'select' && el.value === '__other') return ($('f_' + f.id + '_other').value || '').trim();
+  return (el.value || '').trim();
+}
+function render() {
+  document.title = DEF.title || 'フォーム';
+  $('formTitle').textContent = DEF.title || 'フォーム';
+  $('form').innerHTML = DEF.fields.map(fieldHtml).join('');
+  DEF.fields.filter(f => f.type === 'select' && f.other).forEach(f => {
+    $('f_' + f.id).onchange = (e) => { $('f_' + f.id + '_other').hidden = e.target.value !== '__other'; };
+  });
+}
+
+// ---- 定義から投稿の題名と本文を作る -----------------------------------------
+// 題名のひな形: {date} は今日 (M/D)、{name} は送った人、{<項目 ID>} は入力値。値が空の () や （）は消す
+function buildPost() {
+  const d = new Date();
+  const vals = { date: `${d.getMonth() + 1}/${d.getDate()}`, name: PROFILE ? PROFILE.displayName : '' };
+  const missing = [];
+  DEF.fields.forEach(f => { vals[f.id] = valueOf(f); if (f.required && !vals[f.id]) missing.push(f.label); });
+  let title = (DEF.titleTemplate || '{date} ' + (DEF.title || '')).replace(/\{(\w+)\}/g, (_, k) => vals[k] || '');
+  title = title.replace(/（\s*）|\(\s*\)/g, '').replace(/\s+/g, ' ').trim();
+  const body = DEF.fields.filter(f => vals[f.id])
+    .map(f => `<p><b>【${esc(f.label)}】</b>${esc(vals[f.id]).replace(/\n/g, '<br>')}</p>`).join('');
+  return { title, body, missing };
+}
+
+async function submit(ev) {
+  ev.preventDefault();
+  const post = buildPost();
+  if (post.missing.length) { notice('入力してください: ' + post.missing.join('、'), 'error'); return; }
+  $('submit').disabled = true; notice('送信中…');
+  try {
+    const res = await fetch(selfUrl({ form: FORM_ID }), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      // 掲示板 API の本文は画面側で JSON 文字列に組む (Make は受けた値をそのまま流す)
+      body: JSON.stringify({ token: woff.getAccessToken(), form: FORM_ID,
+        post: JSON.stringify({ title: post.title, body: post.body, sendNotifications: false }) }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error((data.error && (data.error.message || data.error)) || 'HTTP ' + res.status);
+    notice('');
+    $('form').hidden = true; $('footer').hidden = true; $('done').hidden = false;
+    $('doneText').textContent = `掲示板に「${post.title}」を投稿しました。`;
+  } catch (e) {
+    notice('送信できませんでした: ' + e.message, 'error');
+  } finally {
+    $('submit').disabled = false;
+  }
+}
+
+async function main() {
+  const woffId = readParam('woffId');
+  if (!woffId) { notice('Endpoint URL の末尾に ?woffId=<WOFF ID> を付けて登録してください。', 'error'); return; }
+  try {
+    await woff.init({ woffId });
+    if (!woff.isLoggedIn()) { woff.login(); return; }
+    PROFILE = await woff.getProfile();
+    $('who').textContent = PROFILE.displayName + ' さん';
+    // WOFF URL に付けたパラメーター (?form=…) は woff.init のあとで URL に戻ってくるので、ここで読む
+    FORM_ID = readParam('form');
+  } catch (e) {
+    notice('WOFF の初期化に失敗しました: ' + (e.code ? e.code + ' ' : '') + e.message, 'error'); return;
+  }
+  $('again').onclick = () => location.reload();
+  $('close').onclick = () => woff.closeWindow();
+  if (FORM_ID) await openForm(FORM_ID); else await showIndex();
+}
+
+async function getDef(id) {
+  const res = await fetch(selfUrl({ mode: 'def', form: id }), { cache: 'no-store' });
+  return await res.json();
+}
+
+// フォーム ID が来ないとき (トークのリンクやメニューから開いたとき) は、一覧 (_index) から選ぶ
+async function showIndex() {
+  let idx;
+  try { idx = await getDef('_index'); } catch (e) { notice('フォームの一覧を読めませんでした (' + e.message + ')', 'error'); return; }
+  $('formTitle').textContent = idx.title || 'フォームを選ぶ';
+  $('form').innerHTML = '<div style="display:flex;flex-direction:column;gap:12px;margin-top:16px">' +
+    (idx.forms || []).map(f => `<button type="button" data-id="${esc(f.id)}">${esc(f.title)}</button>`).join('') + '</div>';
+  $('form').hidden = false; $('footer').hidden = true;
+  $('form').querySelectorAll('button[data-id]').forEach(b => { b.onclick = () => openForm(b.dataset.id); });
+}
+
+async function openForm(id) {
+  FORM_ID = id;
+  try {
+    DEF = await getDef(id);
+    if (!DEF || !Array.isArray(DEF.fields)) throw new Error('定義がありません');
+  } catch (e) {
+    notice(`フォーム「${id}」の定義を読めませんでした (${e.message})`, 'error'); return;
+  }
+  notice('');
+  render();
+  $('form').hidden = false; $('footer').hidden = false;
+  $('form').onsubmit = submit;
+}
+main();
+</script>
+</body>
+</html>

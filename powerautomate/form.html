@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>商談を登録</title>
+<script charset="utf-8" src="https://static.worksmobile.net/static/wm/woff/edge/3.7.1/sdk.js"></script>
+<style>
+  :root { --green:#00C85F; --navy:#202936; --bg:#F0F4F8; --line:#d5dbe3; --err:#d23c3c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"Hiragino Sans","Meiryo",sans-serif; background:var(--bg); color:var(--navy); }
+  header { background:var(--navy); color:#fff; padding:14px 16px; font-weight:700; }
+  header small { display:block; font-weight:400; opacity:.75; margin-top:2px; }
+  form { padding:12px 16px 96px; }
+  label.f { display:block; font-size:13px; font-weight:700; margin:16px 0 6px; }
+  input[type=text], input[type=date], select, textarea {
+    width:100%; font-size:16px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; color:inherit; }
+  textarea { min-height:110px; resize:vertical; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chips input { display:none; }
+  .chips label { padding:8px 14px; border:1px solid var(--line); border-radius:999px; background:#fff; font-size:14px; }
+  .chips input:checked + label { background:var(--green); border-color:var(--green); color:#fff; font-weight:700; }
+  .row { display:flex; gap:8px; } .row > * { flex:1; }
+  footer { position:fixed; left:0; right:0; bottom:0; padding:12px 16px calc(12px + env(safe-area-inset-bottom)); background:#fff; border-top:1px solid var(--line); }
+  button { width:100%; padding:14px; font-size:16px; font-weight:700; border:0; border-radius:10px; background:var(--green); color:#fff; }
+  button:disabled { opacity:.5; }
+  .notice { margin:12px 16px 0; padding:10px 12px; border-radius:8px; font-size:14px; background:#fff; }
+  .notice.error { color:var(--err); border:1px solid var(--err); }
+  .done { padding:48px 24px; text-align:center; }
+  .done .mark { font-size:48px; color:var(--green); }
+  .done button { margin-top:24px; }
+</style>
+</head>
+<body>
+<header>商談を登録<small id="who">読み込み中…</small></header>
+<div id="notice" class="notice" hidden></div>
+
+<form id="form" hidden>
+  <label class="f" for="customer">訪問先</label>
+  <select id="customer" required></select>
+  <input type="text" id="customerOther" placeholder="一覧にない場合は入力" style="margin-top:8px" hidden>
+
+  <label class="f" for="person">面談者</label>
+  <input type="text" id="person" placeholder="例: 購買部 田中様">
+
+  <label class="f">目的</label>
+  <div class="chips" data-name="purpose"></div>
+
+  <label class="f">商材</label>
+  <div class="chips" data-name="product"></div>
+
+  <label class="f">反応</label>
+  <div class="chips" data-name="reaction"></div>
+
+  <label class="f" for="content">内容 (音声入力も使えます)</label>
+  <textarea id="content" required placeholder="話した内容・先方の要望など"></textarea>
+
+  <label class="f">次アクション・期限</label>
+  <div class="row">
+    <input type="text" id="nextAction" placeholder="例: 単価案を提出">
+    <input type="date" id="nextDate">
+  </div>
+</form>
+
+<div id="done" class="done" hidden>
+  <div class="mark">✓</div>
+  <p><b>登録しました</b></p>
+  <p id="doneText"></p>
+  <button type="button" id="again">続けて登録する</button>
+  <button type="button" id="close" style="background:var(--navy)">閉じる</button>
+</div>
+
+<footer id="footer" hidden><button type="submit" form="form" id="submit">送信 → 掲示板へ</button></footer>
+
+<script>
+// ---- ここを直せば項目を変えられる -------------------------------------------
+// 顧客マスタ (試作はダミー。本番はフロー側で SharePoint リストから差し込む想定)
+const CUSTOMERS = ['山陽建材', '神戸港湾工業', '泉南建設', '関西鋼材センター', '北摂ホームセンター'];
+const CHOICES = {
+  purpose:  ['新規', '見積フォロー', 'クレーム', '定例'],
+  product:  ['溶接金網', '鉄線', 'くぎ', 'ボルト'],
+  reaction: ['前向き', '条件付き', '否定的'],
+};
+// ---------------------------------------------------------------------------
+
+const $ = (id) => document.getElementById(id);
+function notice(text, kind) {
+  const el = $('notice'); el.hidden = !text; el.textContent = text || ''; el.className = 'notice ' + (kind || '');
+}
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function picked(name) { const el = document.querySelector(`input[name=${name}]:checked`); return el ? el.value : ''; }
+
+// Endpoint URL の ?woffId=... か、WOFF URL 経由で渡る woff.state の中から読む
+function readParam(name) {
+  const p = new URLSearchParams(location.search);
+  if (p.get(name)) return p.get(name);
+  const st = p.get('woff.state');
+  if (st && st.includes('?')) return new URLSearchParams(st.slice(st.indexOf('?') + 1).split('#')[0]).get(name);
+  return null;
+}
+
+// 送信先 = 送信を受けるフロー (POST) の URL。フロー側で __POST_URL__ を差し替えて返す
+const POST_URL = '__POST_URL__';
+function submitUrl() { return POST_URL; }
+
+function buildChoices() {
+  const sel = $('customer');
+  sel.innerHTML = '<option value="">選んでください</option>' +
+    CUSTOMERS.map(c => `<option>${esc(c)}</option>`).join('') + '<option value="__other">その他 (入力)</option>';
+  sel.onchange = () => { $('customerOther').hidden = sel.value !== '__other'; };
+  document.querySelectorAll('.chips').forEach(box => {
+    const name = box.dataset.name;
+    box.innerHTML = CHOICES[name].map((v, i) =>
+      `<input type="radio" name="${name}" id="${name}${i}" value="${esc(v)}"><label for="${name}${i}">${esc(v)}</label>`).join('');
+  });
+}
+
+function buildPost() {
+  const sel = $('customer').value;
+  const customer = sel === '__other' ? $('customerOther').value.trim() : sel;
+  const d = new Date();
+  const md = `${d.getMonth() + 1}/${d.getDate()}`;
+  const purpose = picked('purpose');
+  const title = `${md} ${customer}様` + (purpose ? `（${purpose}）` : '');
+  const rows = [
+    ['訪問先', customer + '様'], ['面談者', $('person').value], ['目的', purpose],
+    ['商材', picked('product')], ['反応', picked('reaction')],
+    ['内容', $('content').value],
+    ['次アクション', [$('nextAction').value, $('nextDate').value].filter(Boolean).join(' / ')],
+  ].filter(r => r[1]);
+  const body = rows.map(([k, v]) => `<p><b>【${esc(k)}】</b>${esc(v).replace(/\n/g, '<br>')}</p>`).join('');
+  return { customer, title, body };
+}
+
+async function submit(ev) {
+  ev.preventDefault();
+  const post = buildPost();
+  if (!post.customer) { notice('訪問先を選んでください。', 'error'); return; }
+  $('submit').disabled = true; notice('送信中…');
+  try {
+    const res = await fetch(submitUrl(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: woff.getAccessToken(), title: post.title, body: post.body }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      const err = data.error;
+      throw new Error((err && (err.message || err.code)) || (typeof err === 'string' ? err : '') || 'HTTP ' + res.status);
+    }
+    notice('');
+    $('form').hidden = true; $('footer').hidden = true; $('done').hidden = false;
+    $('doneText').textContent = `掲示板に「${post.title}」を投稿しました。`;
+  } catch (e) {
+    notice('送信できませんでした: ' + e.message, 'error');
+  } finally {
+    $('submit').disabled = false;
+  }
+}
+
+async function main() {
+  const woffId = readParam('woffId');
+  if (!woffId) { notice('Endpoint URL の末尾に &woffId=<WOFF ID> を付けて登録してください。', 'error'); return; }
+  try {
+    await woff.init({ woffId });
+    if (!woff.isLoggedIn()) { woff.login(); return; }
+    const prof = await woff.getProfile();
+    $('who').textContent = prof.displayName + ' さん';
+  } catch (e) {
+    notice('WOFF の初期化に失敗しました: ' + (e.code ? e.code + ' ' : '') + e.message, 'error'); return;
+  }
+  buildChoices();
+  $('form').hidden = false; $('footer').hidden = false;
+  $('form').onsubmit = submit;
+  $('again').onclick = () => location.reload();
+  $('close').onclick = () => woff.closeWindow();
+}
+main();
+</script>
+</body>
+</html>

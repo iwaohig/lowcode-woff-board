@@ -1,0 +1,15 @@
+{
+  "title": "商談を登録",
+  "titleTemplate": "{date} {customer}様（{purpose}）",
+  "fields": [
+    {"id": "customer", "label": "訪問先", "type": "select", "required": true, "other": true,
+     "options": ["山陽建材", "神戸港湾工業", "泉南建設", "関西鋼材センター", "北摂ホームセンター"]},
+    {"id": "person", "label": "面談者", "type": "text", "placeholder": "例: 購買部 田中様"},
+    {"id": "purpose", "label": "目的", "type": "chips", "options": ["新規", "見積フォロー", "クレーム", "定例"]},
+    {"id": "product", "label": "商材", "type": "chips", "options": ["溶接金網", "鉄線", "くぎ", "ボルト"]},
+    {"id": "reaction", "label": "反応", "type": "chips", "options": ["前向き", "条件付き", "否定的"]},
+    {"id": "content", "label": "内容 (音声入力も使えます)", "type": "textarea", "required": true, "placeholder": "話した内容・先方の要望など"},
+    {"id": "next", "label": "次アクション", "type": "text", "placeholder": "例: 単価案を提出"},
+    {"id": "due", "label": "期限", "type": "date"}
+  ]
+}
