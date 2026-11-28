@@ -1,0 +1,10 @@
+{
+  "title": "点検報告を登録",
+  "titleTemplate": "{date} 点検 {equipment}（{result}）",
+  "fields": [
+    {"id": "equipment", "label": "設備", "type": "select", "required": true, "options": ["フォークリフト 1 号", "フォークリフト 2 号", "天井クレーン", "溶接機 A"]},
+    {"id": "kind", "label": "点検の種類", "type": "chips", "options": ["始業前", "月次", "年次"]},
+    {"id": "result", "label": "結果", "type": "chips", "required": true, "options": ["異常なし", "要確認", "異常あり"]},
+    {"id": "memo", "label": "メモ", "type": "textarea", "placeholder": "気づいたこと・対応したこと"}
+  ]
+}
